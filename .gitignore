@@ -1,0 +1,5 @@
+dist/
+Milestones/Resources/AppIcon.iconset/
+Milestones/Resources/AppIcon.icns
+.DS_Store
+*.swp
