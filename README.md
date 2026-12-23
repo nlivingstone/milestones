@@ -8,6 +8,11 @@ A native macOS menu bar app that keeps a live count of the time since a date tha
 
 Built for tracking time since quitting smoking, and useful for any start date.
 
+## Download
+
+- [Download the latest release](https://github.com/nlivingstone/milestones/releases/latest/download/Milestones.dmg)
+- [View all releases](https://github.com/nlivingstone/milestones/releases)
+
 ## Screenshots
 
 <p align="center">
@@ -92,7 +97,7 @@ From a clean `main` branch:
 make release
 ```
 
-That bumps the build number, tags the current version, and pushes the tag. GitHub Actions then builds `Milestones-<version>.dmg` and publishes it on the Releases page.
+That bumps the build number, tags the current version, and pushes the tag. GitHub Actions then builds the DMG and publishes `Milestones.dmg` plus `Milestones-<version>.dmg` on the Releases page.
 
 To release a specific version:
 

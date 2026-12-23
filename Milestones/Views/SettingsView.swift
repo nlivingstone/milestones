@@ -5,6 +5,7 @@ private enum SettingsRoute: Hashable {
     case milestones
     case milestone(UUID)
     case general
+    case about
 }
 
 private enum SettingsChrome {
@@ -26,10 +27,13 @@ struct SettingsView: View {
     @State private var historyIndex = 0
     @State private var hoveredMilestoneID: UUID?
     @State private var addHovered = false
+    @State private var updateStatus: UpdateStatus = .checking
 
-    init(startsOnGeneral: Bool = false, previewMilestoneID: UUID? = nil) {
+    init(startsOnGeneral: Bool = false, startsOnAbout: Bool = false, previewMilestoneID: UUID? = nil) {
         if let previewMilestoneID {
             _history = State(initialValue: [.milestone(previewMilestoneID)])
+        } else if startsOnAbout {
+            _history = State(initialValue: [.about])
         } else {
             _history = State(initialValue: [startsOnGeneral ? .general : .milestones])
         }
@@ -95,6 +99,15 @@ struct SettingsView: View {
                         )
                     }
                 }
+                if matchesSearch("About") || matchesSearch("Version") || matchesSearch("Build") || matchesSearch("Copyright") || matchesSearch("Update") {
+                    sidebarRow(
+                        title: "About",
+                        symbol: "info.circle.fill",
+                        tint: Color(red: 0.35, green: 0.56, blue: 0.86),
+                        route: .about,
+                        selected: sidebarIsSelected(.about)
+                    )
+                }
             }
             .padding(.horizontal, 10)
 
@@ -106,7 +119,7 @@ struct SettingsView: View {
 
     private func sidebarIsSelected(_ item: SettingsRoute) -> Bool {
         switch (item, route) {
-        case (.milestones, .milestones), (.milestones, .milestone), (.general, .general):
+        case (.milestones, .milestones), (.milestones, .milestone), (.general, .general), (.about, .about):
             return true
         default:
             return false
@@ -158,6 +171,8 @@ struct SettingsView: View {
                     }
                 case .general:
                     generalHome
+                case .about:
+                    aboutHome
                 }
             }
             .padding(.horizontal, SettingsChrome.contentInset)
@@ -400,6 +415,65 @@ struct SettingsView: View {
         }
     }
 
+    private var aboutHome: some View {
+        VStack(spacing: SettingsChrome.groupSpacing) {
+            AboutHero(status: updateStatus)
+
+            SettingsGroup {
+                SettingsUpdateRow(status: updateStatus) {
+                    Task { await refreshUpdateStatus() }
+                }
+            }
+
+            SettingsGroup {
+                SettingsValueRow(title: "Version", value: AppInfo.version)
+                SettingsDivider()
+                SettingsValueRow(title: "Build", value: AppInfo.build)
+                SettingsDivider()
+                SettingsValueRow(title: "Latest Release", value: updateStatus.latestVersionLabel)
+                SettingsDivider()
+                SettingsValueRow(title: "Identifier", value: AppInfo.bundleIdentifier)
+                SettingsDivider()
+                SettingsValueRow(title: "Requires", value: "macOS \(AppInfo.minimumSystemVersion) or later")
+            }
+
+            SettingsGroup {
+                SettingsLinkRow(title: "Website", value: "GitHub") {
+                    AppInfo.open(AppInfo.repositoryURL)
+                }
+                SettingsDivider()
+                SettingsLinkRow(title: "Download", value: updateStatus.downloadLabel) {
+                    AppInfo.open(AppInfo.latestReleaseURL)
+                }
+            }
+
+            if !AppInfo.copyright.isEmpty {
+                Text(AppInfo.copyright)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+            }
+        }
+        .task {
+            await refreshUpdateStatus()
+        }
+    }
+
+    private func refreshUpdateStatus() async {
+        updateStatus = .checking
+        do {
+            let latest = try await AppUpdateChecker.latestVersion()
+            if AppUpdateChecker.isNewer(latest, than: AppInfo.version) {
+                updateStatus = .updateAvailable(latest)
+            } else {
+                updateStatus = .upToDate(latest)
+            }
+        } catch {
+            updateStatus = .unavailable
+        }
+    }
+
     @ViewBuilder
     private var menuBarPreview: some View {
         if model.preferences.menuBarDisplayMode == .appIcon {
@@ -561,6 +635,237 @@ private struct SettingsSearchField: View {
     }
 }
 
+private enum AppInfo {
+    static var name: String {
+        string(for: "CFBundleDisplayName") ?? string(for: "CFBundleName") ?? "Milestones"
+    }
+
+    static var version: String {
+        string(for: "CFBundleShortVersionString") ?? "—"
+    }
+
+    static var build: String {
+        string(for: "CFBundleVersion") ?? "—"
+    }
+
+    static var copyright: String {
+        string(for: "NSHumanReadableCopyright") ?? ""
+    }
+
+    static var bundleIdentifier: String {
+        Bundle.main.bundleIdentifier ?? "com.neil.milestones"
+    }
+
+    static var minimumSystemVersion: String {
+        string(for: "LSMinimumSystemVersion") ?? "14.0"
+    }
+
+    static var icon: NSImage {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage ?? NSImage(size: NSSize(width: 128, height: 128))
+    }
+
+    static let repositoryURL = URL(string: "https://github.com/nlivingstone/milestones")!
+    static let latestReleaseURL = URL(string: "https://github.com/nlivingstone/milestones/releases/latest")!
+
+    static func open(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
+    private static func string(for key: String) -> String? {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String
+    }
+}
+
+private enum UpdateStatus: Equatable {
+    case checking
+    case upToDate(String)
+    case updateAvailable(String)
+    case unavailable
+
+    var heroCaption: String {
+        switch self {
+        case .checking:
+            return "Version \(AppInfo.version)"
+        case .upToDate:
+            return "Version \(AppInfo.version) · Up to Date"
+        case .updateAvailable(let latest):
+            return "Version \(AppInfo.version) · \(latest) Available"
+        case .unavailable:
+            return "Version \(AppInfo.version)"
+        }
+    }
+
+    var latestVersionLabel: String {
+        switch self {
+        case .checking:
+            return "Checking…"
+        case .upToDate(let latest), .updateAvailable(let latest):
+            return latest
+        case .unavailable:
+            return "Unavailable"
+        }
+    }
+
+    var downloadLabel: String {
+        switch self {
+        case .updateAvailable:
+            return "Update"
+        default:
+            return "Latest"
+        }
+    }
+}
+
+private enum AppUpdateChecker {
+    private static let latestAPI = URL(string: "https://api.github.com/repos/nlivingstone/milestones/releases/latest")!
+
+    static func latestVersion() async throws -> String {
+        var request = URLRequest(url: latestAPI)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Milestones/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 12
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+
+        let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+        return normalize(release.tagName)
+    }
+
+    static func isNewer(_ latest: String, than current: String) -> Bool {
+        normalize(latest).compare(normalize(current), options: .numeric) == .orderedDescending
+    }
+
+    private static func normalize(_ version: String) -> String {
+        version.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    }
+
+    private struct GitHubRelease: Decodable {
+        let tagName: String
+
+        enum CodingKeys: String, CodingKey {
+            case tagName = "tag_name"
+        }
+    }
+}
+
+private struct AboutHero: View {
+    var status: UpdateStatus
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: AppInfo.icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 72, height: 72)
+            Text(AppInfo.name)
+                .font(.system(size: 26, weight: .bold))
+            Text(status.heroCaption)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 22)
+        .settingsCard()
+    }
+}
+
+private struct SettingsUpdateRow: View {
+    let status: UpdateStatus
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 13))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if status == .unavailable {
+                Button("Try Again", action: retry)
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 12))
+            } else if case .updateAvailable = status {
+                Button("Download") {
+                    AppInfo.open(AppInfo.latestReleaseURL)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            } else if status == .checking {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+    }
+
+    private var icon: String {
+        switch status {
+        case .checking:
+            return "arrow.triangle.2.circlepath"
+        case .upToDate:
+            return "checkmark.circle.fill"
+        case .updateAvailable:
+            return "arrow.down.circle.fill"
+        case .unavailable:
+            return "wifi.exclamationmark"
+        }
+    }
+
+    private var tint: Color {
+        switch status {
+        case .checking, .unavailable:
+            return .secondary
+        case .upToDate:
+            return Color(red: 0.30, green: 0.69, blue: 0.41)
+        case .updateAvailable:
+            return Color(red: 0.95, green: 0.58, blue: 0.18)
+        }
+    }
+
+    private var title: String {
+        switch status {
+        case .checking:
+            return "Checking for Updates"
+        case .upToDate:
+            return "Milestones is up to date"
+        case .updateAvailable:
+            return "Update Available"
+        case .unavailable:
+            return "Couldn’t check for updates"
+        }
+    }
+
+    private var detail: String {
+        switch status {
+        case .checking:
+            return "Looking up the latest release on GitHub."
+        case .upToDate(let latest):
+            return "You’re running the latest release, \(latest)."
+        case .updateAvailable(let latest):
+            return "Version \(latest) is available to download."
+        case .unavailable:
+            return "Connect to the internet and try again."
+        }
+    }
+}
+
 private struct SettingsHero: View {
     let symbol: String
     let tint: Color
@@ -622,6 +927,44 @@ private struct SettingsLabeledRow<Content: View>: View {
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 36)
+    }
+}
+
+private struct SettingsValueRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        SettingsLabeledRow(title: title) {
+            Text(value)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct SettingsLinkRow: View {
+    let title: String
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsLabeledRow(title: title) {
+                HStack(spacing: 6) {
+                    Text(value)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
