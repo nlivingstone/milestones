@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: macos-26
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Confirm tag matches app version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Milestones/Info.plist)"
+          widget_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Widgets/Info.plist)"
+          test "$version" = "$app_version"
+          test "$version" = "$widget_version"
+
+      - name: Run tests
+        run: make test
+
+      - name: Build DMG
+        run: make dmg
+
+      - name: Verify app bundle
+        run: |
+          test -x dist/Milestones.app/Contents/MacOS/Milestones
+          test -x dist/Milestones.app/Contents/PlugIns/MilestonesWidgets.appex/Contents/MacOS/MilestonesWidgets
+          codesign --verify --deep --strict dist/Milestones.app
+
+      - name: Name release DMG
+        run: cp dist/Milestones.dmg "dist/Milestones-${GITHUB_REF_NAME#v}.dmg"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/Milestones-${GITHUB_REF_NAME#v}.dmg" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

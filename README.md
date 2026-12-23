@@ -83,3 +83,19 @@ make test
 ## CI
 
 GitHub Actions builds the app on `macos-26` for every push and pull request. The workflow runs the tests, builds `Milestones.app`, and uploads `Milestones.dmg`.
+
+## Release
+
+From a clean `main` branch:
+
+```bash
+make release
+```
+
+That bumps the build number, tags the current version, and pushes the tag. GitHub Actions then builds `Milestones-<version>.dmg` and publishes it on the Releases page.
+
+To release a specific version:
+
+```bash
+make release VERSION=1.0.1
+```

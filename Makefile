@@ -1,4 +1,4 @@
-.PHONY: build dmg run test clean
+.PHONY: build dmg run test release clean
 
 build:
 	./scripts/build.sh
@@ -11,6 +11,9 @@ run: build
 
 test:
 	./scripts/test.sh
+
+release:
+	./scripts/release.sh $(VERSION)
 
 clean:
 	rm -rf dist Milestones/Resources/AppIcon.iconset
